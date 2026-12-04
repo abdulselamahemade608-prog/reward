@@ -1,6 +1,6 @@
 // Rewards Mini App backend (Express API). Deploy on Vercel, DB on Neon.
 // The bot itself (/start, ads) is built in Telebot Creator - this server does NOT set a webhook.
-// SECURITY: new users are checked ONE time (multiple accounts on one device, VPN, proxy). Banned stays banned, verified stays verified. Admin /ban and /unban: /api/admin (Telebot Creator) or the Admin tab.
+// SECURITY: new users are checked ONE time for multiple accounts on one device. Banned stays banned, verified stays verified. Admin /ban and /unban: /api/admin (Telebot Creator) or the Admin tab.
 // ENV: DATABASE_URL, BOT_TOKEN, BOT_USERNAME (without @), APP_URL (https://your-app.vercel.app), ADMIN_IDS (comma separated Telegram IDs), BOT_SECRET (long random text, the same value goes in Telebot Creator), OWNER_USERNAME (optional, default abdu_your_owner), WEBHOOK_SECRET (optional, old x-status-key for Telebot Creator ban commands)
 const express = require('express'), crypto = require('crypto'), path = require('path'), { Pool } = require('pg');
 const app = express();
@@ -8,7 +8,7 @@ app.use(express.json({ limit: '6mb' }));
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 3 });
 const q = (t, p) => pool.query(t, p);
 const BOT = process.env.BOT_TOKEN;
-const OWNER = (process.env.OWNER_USERNAME || 'abdu_your_owner').replace(/^@/, '');
+const OWNER = (process.env.OWNER_USERNAME || 'abdu_dev1r').replace(/^@/, '');
 const BOT_SECRET = process.env.BOT_SECRET || '';
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || '';
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
@@ -75,7 +75,7 @@ async function touchUser(id, name, username, ref) {
   }
   return fresh;
 }
-// ---- SECURITY: ONE-TIME multi-account / VPN check ----
+// ---- SECURITY: ONE-TIME multi-account check ONLY ----
 // New user -> checked one time. Banned -> stays banned. Verified -> stays verified (never checked again).
 const sha = v => crypto.createHash('sha256').update(String(v)).digest('hex');
 const htm = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -91,17 +91,6 @@ async function sendUnban(id) {
   const url = (process.env.APP_URL || '').replace(/\/$/, '');
   const r = await tg('sendMessage', { chat_id: id, parse_mode: 'HTML', text: `${E.ok} <b>Your account has been unbanned.</b>\n\nPress the button below to open the app.`, reply_markup: url ? { inline_keyboard: [[{ text: 'Open app', web_app: { url } }]] } : undefined });
   return !!(r && r.ok);
-}
-async function detectVPNProxy(ip) {
-  const clean = { vpn: false, proxy: false, tor: false, hosting: false };
-  try {
-    const r = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(4000) });
-    if (!r.ok) return clean;
-    const d = await r.json();
-    if (!d || d.success === false) return clean;
-    const x = d.security || {};
-    return { vpn: !!x.vpn, proxy: !!x.proxy, tor: !!x.tor, hosting: !!x.hosting };
-  } catch (e) { return clean; }
 }
 const detectMultiAccount = async (id, deviceHash) => (await q("SELECT 1 FROM users WHERE sec_status='verified' AND id<>$1 AND device_hash=$2 LIMIT 1", [id, deviceHash])).rowCount > 0;
 
@@ -136,17 +125,16 @@ async function security(req, u) {
     if (!r.ban_message_sent && await sendBan(u.id, r.ban_reason || 'Account banned.')) await q('UPDATE users SET ban_message_sent=true WHERE id=$1', [u.id]);
     return { code: 403, banned: true, msg: 'Your account is permanently banned. Contact the administrator if you believe this is a mistake.' };
   }
-  // First time only: run the check ONE time.
+  // First time only: run the multi-account check ONE time.
   const dev = String(req.headers['x-device'] || '');
   if (!dev || dev.length > 200) return { code: 400, msg: 'Missing device data. Please close and reopen the app.' };
   const ip = clientIP(req), deviceHash = sha(dev), ipHash = sha(ip);
-  const [net, multi] = await Promise.all([detectVPNProxy(ip), detectMultiAccount(u.id, deviceHash)]);
-  const vpn = net.vpn || net.tor, proxy = net.proxy || net.hosting;
-  if (multi || vpn || proxy) {
-    const reason = multi ? 'Multiple accounts detected.' : vpn ? 'VPN/Tor usage detected.' : 'Proxy/hosting connection detected.';
+  const multi = await detectMultiAccount(u.id, deviceHash);
+  if (multi) {
+    const reason = 'Multiple accounts detected.';
     const w = await q("UPDATE users SET sec_status='banned', ban_reason=$2, device_hash=$3, ip_hash=$4, ban_message_sent=false WHERE id=$1 AND sec_status IS NULL RETURNING 1", [u.id, reason, deviceHash, ipHash]);
     if (w.rowCount && await sendBan(u.id, reason)) await q('UPDATE users SET ban_message_sent=true WHERE id=$1', [u.id]);
-    return { code: 403, banned: true, msg: multi ? 'Multiple accounts detected. Your account is permanently banned.' : reason };
+    return { code: 403, banned: true, msg: 'Multiple accounts detected. Your account is permanently banned.' };
   }
   const ok = await q("UPDATE users SET sec_status='verified', device_hash=$2, ip_hash=$3 WHERE id=$1 AND sec_status IS NULL RETURNING 1", [u.id, deviceHash, ipHash]);
   if (ok.rowCount) await payInvite(u.id);
