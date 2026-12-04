@@ -128,7 +128,7 @@ return `<div class="card">${img(r.image_id,i)}
 <div class="row"><b style="font-size:16px">${esc(r.title)}</b><span><span class="pill">${ic('star')}${r.cost}</span>${mi?` <span class="pill">${ic('users')}${mi}</span>`:''}</span></div>
 <div class="mut" style="margin-top:4px">${esc(r.body)}</div>
 <div class="mut" style="margin-top:8px">Points ${Math.min(S.points,r.cost)} / ${r.cost}</div><div class="bar"><i style="width:${pc}%"></i></div>
-${mi?`<div class="mut">Invites ${Math.min(S.invites,mi)} / ${mi}</div><div class="bar"><i style="width:${pi}%"></i></div>`:''}
+${mi?`<div class="mut">Invites ${Math.min(S.invites,mi)} / ${mi}</div><div class="bar"><i style="width:${pi}%\"></i></div>`:''}
 <button class="full ${ok?'ok':'soft'}" ${ok?'':'disabled'} onclick="run(()=>claim(${r.id}))">${lbl}</button></div>`}).join('')
 :`<div class="empty">${tile('gift','g2')}No rewards yet.<br>Check back soon.</div>`}
 ${board('Top points','star','g4',S.top_points||[],u=>u.points+' pts')}`}
