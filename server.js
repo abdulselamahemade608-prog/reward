@@ -52,7 +52,7 @@ const ADMIN_IDS = Array.from(
 
 const MINI_APP_URL =
     process.env.MINI_APP_URL ||
-    "https://abdulselamahemade608-prog.github.io/Telebot/";
+    "https://abdulselamahemade608-prog.github.io/reward/";
 
 const pool = DATABASE_URL
     ? new Pool({
